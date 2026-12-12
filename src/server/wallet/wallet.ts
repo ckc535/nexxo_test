@@ -2,9 +2,10 @@
 // Wallet entry points shared by the auth and ledger modules.
 // Contract: the signatures below are fixed for the parallel agents. The ledger
 // agent may re-implement the bodies on top of its posting primitive.
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Db, Tx } from "@/server/db/client";
-import { accounts, ledgerEntries, ledgerTransactions } from "@/server/db/schema";
+import { accounts } from "@/server/db/schema";
+import { postTransaction } from "@/server/ledger/post";
 import { CURRENCY, toMinorString } from "@/shared/money";
 import type { WalletView } from "@/shared/api";
 
@@ -17,17 +18,17 @@ export const SIGNUP_GRANT_MINOR = 10_000n;
  */
 export async function openWallet(tx: Tx, userId: string): Promise<{ accountId: string }> {
   const [wallet] = await tx.insert(accounts).values({ kind: "user_wallet", userId }).returning({ id: accounts.id });
-  const funding = await tx.execute<{ id: string }>(
-    sql`select id from accounts where kind = 'system_funding' for update`,
-  );
-  const [grant] = await tx
-    .insert(ledgerTransactions)
-    .values({ kind: "signup_grant", memo: "Welcome bonus", initiatedBy: null })
-    .returning({ id: ledgerTransactions.id });
-  await tx.insert(ledgerEntries).values([
-    { transactionId: grant.id, accountId: funding.rows[0].id, amount: -SIGNUP_GRANT_MINOR },
-    { transactionId: grant.id, accountId: wallet.id, amount: SIGNUP_GRANT_MINOR },
-  ]);
+  const [funding] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.kind, "system_funding"));
+  if (!funding) throw new Error("the system funding account is missing: run the migrations");
+  await postTransaction(tx, {
+    kind: "signup_grant",
+    memo: "Welcome bonus",
+    initiatedBy: null,
+    entries: [
+      { accountId: funding.id, amount: -SIGNUP_GRANT_MINOR },
+      { accountId: wallet.id, amount: SIGNUP_GRANT_MINOR },
+    ],
+  });
   return { accountId: wallet.id };
 }
 
