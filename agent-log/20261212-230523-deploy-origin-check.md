@@ -22,6 +22,13 @@
 - `scripts/check-origin.ts` runs first in `vercel-build`. Any problem fails the build with a clear message, and the previous deployment stays live.
 - `tests/unit/origin-check.test.ts` has 7 cases, including this exact mistake.
 
+## Files changed
+
+- `src/server/deploy/origin-check.ts` (new)
+- `scripts/check-origin.ts` (new)
+- `tests/unit/origin-check.test.ts` (new)
+- `package.json` (`vercel-build` runs the check first)
+
 ## How I checked
 
 - Typecheck, lint and format pass. Unit tests: 82/82.
