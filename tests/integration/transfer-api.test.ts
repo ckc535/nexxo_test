@@ -10,6 +10,7 @@ import { createSession } from "@/server/auth/session";
 import { openWallet } from "@/server/wallet/wallet";
 import type { ApiError, TransferResponse } from "@/shared/api";
 import { authedRequest, createUserWithWallet, uniqueUsername } from "../helpers/factories";
+import { awaitFreshWindow } from "../helpers/webauthn-browser";
 
 /** A user whose wallet holds the $100.00 signup grant. */
 async function fundedUser() {
@@ -179,4 +180,23 @@ describe("POST /api/v1/transfers", () => {
     expect(recovery.status).toBe(403);
     expect(await balance(alice.id)).toBe(10_000n);
   });
+
+  it("allows 60 transfer requests per user per minute, then answers 429 with Retry-After", async () => {
+    // 61 requests must land in one fixed window: start with at least 15 s left in it.
+    await awaitFreshWindow(60, 15);
+    const alice = await fundedUser();
+    const bob = await fundedUser();
+    const statuses: number[] = [];
+    for (let i = 0; i < 60; i++) statuses.push((await send(alice.id, { to: bob.username, amount: "0.01" })).status);
+    expect(statuses).toEqual(Array(60).fill(201));
+
+    const limited = await send(alice.id, { to: bob.username, amount: "0.01" });
+    expect(limited.status).toBe(429);
+    expect(((await limited.json()) as ApiError).error.code).toBe("rate_limited");
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await balance(alice.id)).toBe(10_000n - 60n);
+
+    // Another user has their own budget.
+    expect((await send(bob.id, { to: alice.username, amount: "0.01" })).status).toBe(201);
+  }, 30_000);
 });

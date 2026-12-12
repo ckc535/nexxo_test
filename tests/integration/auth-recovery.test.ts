@@ -1,5 +1,5 @@
 // nexxo-fp: 0a8d5789
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { requireSession } from "@/server/auth/session";
 import { db } from "@/server/db/client";
@@ -82,6 +82,21 @@ describe("recover", () => {
       recovery_code: recoveryCode.toLowerCase().replaceAll("-", " "),
     });
     expect(res.status).toBe(200);
+  });
+
+  it("signs out every other session of the user (the lost device stays out)", async () => {
+    const { user, recoveryCode, browser: oldDevice } = await signUp(uniqueUsername());
+    expect((await oldDevice.get<MeResponse>(routes.me)).status).toBe(200);
+
+    const res = await new TestBrowser().post(routes.recover, { username: user.username, recovery_code: recoveryCode });
+    expect(res.status).toBe(200);
+
+    expect((await oldDevice.get(routes.me)).status).toBe(401);
+    const [audit] = await db()
+      .select()
+      .from(auditEvents)
+      .where(and(eq(auditEvents.subject, `user:${user.id}`), eq(auditEvents.action, "auth.recover")));
+    expect(audit.metadata).toEqual({ revoked_sessions: 1 });
   });
 
   it("lets only one of two concurrent uses of a code succeed", async () => {

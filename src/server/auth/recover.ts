@@ -1,12 +1,13 @@
 // nexxo-fp: a14d41c6
 // Account recovery: username + recovery code -> a short "recovery" session that
-// can only add a passkey. The code is burned on use. Unknown usernames and
-// wrong codes produce the same response, and both are rate limited.
+// can only add a passkey. The code is burned on use, and every other session of
+// the user is revoked (a lost or stolen device stays signed out). Unknown
+// usernames and wrong codes produce the same response, and both are rate limited.
 import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "@/server/audit/audit";
 import { db } from "@/server/db/client";
-import { recoveryCodes, users } from "@/server/db/schema";
+import { recoveryCodes, sessions, users } from "@/server/db/schema";
 import { assertSameOrigin, HttpError, parseJson, requestContext } from "@/server/http/respond";
 import { recoverRequest, type RecoverResponse } from "@/shared/api";
 import { limitAuthRequest, limitRecoveryAttempt, userView } from "./common";
@@ -53,8 +54,20 @@ export async function recover(req: Request): Promise<Response> {
           )
           .returning({ userId: recoveryCodes.userId });
         if (burned.length === 0) return null;
+        // Whoever holds an old session (maybe the lost device) is signed out now.
+        const revoked = await tx
+          .update(sessions)
+          .set({ revokedAt: sql`now()` })
+          .where(and(eq(sessions.userId, row!.id), isNull(sessions.revokedAt)))
+          .returning({ userId: sessions.userId });
         const s = await createSession(tx, row!.id, "recovery", ctx);
-        await recordAudit(tx, { action: "auth.recover", actorUserId: row!.id, subject: `user:${row!.id}`, ctx });
+        await recordAudit(tx, {
+          action: "auth.recover",
+          actorUserId: row!.id,
+          subject: `user:${row!.id}`,
+          ctx,
+          metadata: { revoked_sessions: revoked.length },
+        });
         return s;
       })
     : null;
