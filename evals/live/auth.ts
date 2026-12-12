@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { MeResponse, TransactionsResponse, TransferResponse } from "@/shared/api";
 import { fail, pass, type Eval } from "../types";
-import { accountState, api, createFundedUser, describe, query, setCookies, type ApiResponse } from "./client";
+import { accountState, api, createFundedUser, describe, query, randomIp, setCookies, type ApiResponse } from "./client";
 import { transfer } from "./ledger";
 
 type Check = { name: string; ok: boolean; detail?: string };
@@ -155,13 +155,16 @@ async function recoveryBruteForce(): Promise<Check[]> {
   const user = await createFundedUser("ev-rec");
   const results: string[] = [];
   for (let i = 0; i < 6; i++) {
+    // A new client IP per attempt: the per-username limit alone must stop the guessing.
     const res = await api("/api/v1/auth/recover", {
+      ip: randomIp(),
       json: { username: user.username, recovery_code: `AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-${i}A` },
     });
     results.push(describe(res));
   }
   const allowed = new Set(["401 recovery_failed", "429 rate_limited"]);
-  // The per-IP limit may already be spent by an earlier run, so 429 can come before attempt 6.
+  // If the app ignores X-Forwarded-For, an earlier run may have spent the per-IP limit,
+  // so a 429 before attempt 6 is accepted; a success never is.
   return [
     {
       name: "6 wrong recovery codes end in 429",

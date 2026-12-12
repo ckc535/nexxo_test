@@ -35,7 +35,20 @@ export type RequestOptions = {
   /** Origin header. Defaults to EVAL_BASE_URL on non-GET requests; null sends none. */
   origin?: string | null;
   timeoutMs?: number;
+  /** Client IP to claim in X-Forwarded-For. Defaults to one random address per eval run. */
+  ip?: string;
 };
+
+/** A random address in 198.18.0.0/15 (reserved for benchmarking). */
+export function randomIp(): string {
+  const b = randomBytes(2);
+  return `198.${18 + (b[0] & 1)}.${b[1]}.${1 + (randomBytes(1)[0] % 254)}`;
+}
+
+// Locally (no proxy) the app keys per-IP rate limits on X-Forwarded-For. One address per
+// run keeps back-to-back runs from spending each other's auth budget (30 per minute).
+// Behind a proxy that overwrites the header (Vercel) this has no effect.
+const RUN_IP = randomIp();
 
 export async function api(path: string, opts: RequestOptions = {}): Promise<ApiResponse> {
   const method = opts.method ?? (opts.json === undefined ? "GET" : "POST");
@@ -45,6 +58,7 @@ export async function api(path: string, opts: RequestOptions = {}): Promise<ApiR
   if (cookies.length) headers.set("cookie", cookies.join("; "));
   const origin = opts.origin === undefined ? (method === "GET" ? null : baseUrl()) : opts.origin;
   if (origin) headers.set("origin", origin);
+  headers.set("x-forwarded-for", opts.ip ?? RUN_IP);
   if (opts.json !== undefined) headers.set("content-type", "application/json");
   const res = await fetch(`${baseUrl()}${path}`, {
     method,
