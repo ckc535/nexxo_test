@@ -27,11 +27,11 @@ jobs:
       WEBAUTHN_RP_ID: localhost
       WEBAUTHN_RP_NAME: Ledgerly Wallet
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -40,9 +40,80 @@ jobs:
         run: node scripts/fp.mjs check
       - name: AGENTS.md commit trailers
         run: node scripts/check-commits.mjs
+      - name: Eval detectors self-test
+        run: pnpm exec tsx evals/selftest.ts
+      - name: Repo evals (fingerprints, logs, trailers, no floats, no secrets)
+        run: pnpm eval:repo
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm db:migrate
       - run: pnpm test
       - run: pnpm build
+
+  # Runs the production build against Postgres, like a reviewer would, then drives it
+  # from the outside: the Playwright E2E (virtual passkey) and the live evals.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: wallet
+          POSTGRES_PASSWORD: wallet
+          POSTGRES_DB: wallet
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U wallet -d wallet"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://wallet:wallet@localhost:5432/wallet
+      APP_ORIGIN: http://localhost:3000
+      WEBAUTHN_RP_ID: localhost
+      WEBAUTHN_RP_NAME: Ledgerly Wallet
+      EVAL_BASE_URL: http://localhost:3000
+      E2E_BASE_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm db:migrate
+      - run: pnpm db:seed
+      - run: pnpm build
+      - name: Start the app
+        run: |
+          nohup pnpm start -p 3000 > app.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS -o /dev/null http://localhost:3000/ && exit 0
+            sleep 1
+          done
+          echo "app did not start"; cat app.log; exit 1
+      # E2E first, so the live evals also inspect sessions and recovery codes the app made itself.
+      - name: E2E (Playwright, virtual authenticator)
+        run: pnpm test:e2e
+      - name: Evals (repo + live)
+        if: ${{ !cancelled() }}
+        run: pnpm eval
+      - name: Scorecard summary
+        if: ${{ !cancelled() }}
+        run: test -f evals/report.md && cat evals/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-and-evals
+          path: |
+            evals/report.md
+            playwright-report/
+            test-results/
+            app.log
+          if-no-files-found: ignore
+          retention-days: 14
