@@ -1,0 +1,4 @@
+#!/bin/sh
+# nexxo-fp: d6d99fa0
+# Block commits whose staged files are missing an AGENTS.md fingerprint.
+exec node scripts/fp.mjs check --staged

@@ -1,0 +1,9 @@
+#!/bin/sh
+# nexxo-fp: 1bed7b85
+# AGENTS.md rule 3: the last line of every commit message is "Agent: <tool> / <model>".
+last=$(grep -v '^#' "$1" | sed -e '/^[[:space:]]*$/d' | tail -n 1)
+if ! printf '%s' "$last" | grep -Eq '^Agent: [^/]+ / [^/]+$'; then
+  echo "✗ commit message must end with the line: Agent: <tool> / <model>" >&2
+  echo "  last line was: $last" >&2
+  exit 1
+fi

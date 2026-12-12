@@ -1,0 +1,7 @@
+# nexxo-fp: 62bc135b
+pnpm-lock.yaml
+src/server/db/migrations/meta
+.next
+node_modules
+AGENTS.md
+agent-log/

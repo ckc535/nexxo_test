@@ -1,0 +1,4 @@
+# nexxo-fp: b3f35cc8
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver
