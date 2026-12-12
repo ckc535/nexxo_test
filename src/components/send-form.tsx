@@ -79,7 +79,7 @@ export function SendForm({
       if (isApiClientError(err) && err.retryable) {
         dispatch({
           type: "failedRetryable",
-          message: `${err.message} We could not confirm the transfer. Retrying is safe: it will not be sent twice.`,
+          message: `We could not confirm the transfer. ${err.message} Press Retry: it is safe, the money will not be sent twice.`,
         });
       } else {
         dispatch({ type: "failedFinal", message: describeError(err) });
